@@ -45,6 +45,9 @@ except json.JSONDecodeError:
     payload = {}
 
 event = payload.get("hook_event_name", "Notification")
+# Cursor runs the hooks in ~/.claude/settings.json but sends its own event names.
+# Unmapped, they'd fall through to the Notification branch and alert on every prompt.
+event = {"beforeSubmitPrompt": "UserPromptSubmit", "stop": "Stop"}.get(event, event)
 session_id = payload.get("session_id", "unknown")
 sid8 = session_id[:8]
 cwd = payload.get("cwd", "") or os.environ.get("CLAUDE_PROJECT_DIR", "")
@@ -250,6 +253,12 @@ def emit(status):
 
 # ---- Stop: agent finished its turn ----
 if event == "Stop":
+    # Cursor fires stop when the user cancels a turn; Claude Code doesn't
+    if payload.get("status") == "aborted":
+        write_state(f"stop-{session_id}", f"{now} silent")
+        log(f"Stop project={project} sid={sid8} -> silent (aborted)")
+        print("skip")
+        sys.exit(0)
     start = read_state(f"start-{session_id}")
     duration = (now - float(start)) if start else None
     if duration is not None and duration < min_turn_seconds:
